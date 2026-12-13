@@ -75,7 +75,7 @@ const LS='caisse-v1';
 function loadLocal(){try{const j=JSON.parse(localStorage.getItem(LS));if(j){cfg=j.cfg||cfg;ins=j.ins||[];outs=j.outs||[]}}catch(e){}}
 function saveLocal(){try{localStorage.setItem(LS,JSON.stringify({cfg,ins,outs}))}catch(e){}}
 function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');setTimeout(()=>e.classList.remove('on'),2600)}
-const API_URL='https://script.google.com/macros/s/AKfycbwWO2uBdUap3RaCuudm0rkqFholcvIcrhMnuXkvH9IuE9Rpv5Gtrg4UEe2xY6Q7GH6S/exec ';
+const API_URL='https://script.google.com/macros/s/AKfycbwWO2uBdUap3RaCuudm0rkqFholcvIcrhMnuXkvH9IuE9Rpv5Gtrg4UEe2xY6Q7GH6S/exec';
 const live=/^https:\/\/script\.google\.com\//.test(API_URL);
 let CODE='';try{CODE=localStorage.getItem('caisse-code')||''}catch(e){}
 async function call(body){
@@ -85,12 +85,20 @@ async function call(body){
   if(j.error)throw new Error(j.error);
   return j;
 }
-function askCode(){const c=prompt('Code d’accès de la caisse :');if(c){CODE=c.trim();try{localStorage.setItem('caisse-code',CODE)}catch(e){}pull()}}
-async function pull(){
-  try{const r=await fetch(API_URL+'?code='+encodeURIComponent(CODE));const j=await r.json();
-    if(j.error==='code'){askCode();return}
+function askCode(){modal('<h3>Code d’accès</h3><label>Code de la caisse</label><input id="k" type="password" autocomplete="off"><div class="acts"><button class="ok-b" data-act="code">Entrer</button></div>')}
+async function pull(n){
+  let j;
+  try{
+    const r=await fetch(API_URL+'?code='+encodeURIComponent(CODE)+'&t='+Date.now(),{cache:'no-store'});
+    j=await r.json();
+  }catch(e){
+    if(!n){setTimeout(()=>pull(1),1200);return}
+    toast('Réseau : '+(e&&e.message?e.message:e));return;
+  }
+  if(j.error==='code'){askCode();return}
+  try{
     if(j.cfg&&j.cfg.houses)cfg=Object.assign({},cfg,j.cfg);ins=j.ins||[];outs=j.outs||[];render()
-  }catch(e){toast('Synchronisation impossible')}
+  }catch(e){toast('Affichage : '+(e&&e.message?e.message:e))}
 }
 async function put(col,obj,id){
   if(live){try{toast('Enregistrement…');await call({a:'put',col,obj,id});await pull()}catch(e){toast('Échec de l’enregistrement')}}
@@ -126,7 +134,7 @@ function render(){
   const L=[].concat(tab!=='out'?ins.map(x=>({k:'entrees',t:'in',x})):[],tab!=='in'?outs.map(x=>({k:'sorties',t:'out',x})):[]).sort((a,b)=>(b.x.d||'').localeCompare(a.x.d||''));
   h+=L.length?L.map(r=>{const x=r.x,i=r.t==='in';
     return '<div class="row" data-act="edit" data-k="'+r.k+'" data-id="'+esc(x.id)+'"><div class="ico '+r.t+'">'+(i?'＋':'−')+'</div><div class="t"><b>'+esc(i?(cfg.houses[x.h]?cfg.houses[x.h].n:'Maison'):x.l||x.t)+(!i&&missing(x)?'<span class="tag">À compléter</span>':'')+'</b><span>'+fd(x.d)+' · '+esc(i?(x.c||'Versement'):x.t)+'</span></div><div class="amt '+r.t+'">'+(i?'+':'−')+money(x.m)+'</div></div>'}).join(''):'<div class="empty">Aucun mouvement pour l’instant.<br>Utilise les boutons en bas pour commencer.</div>';
-  h+='</div>'+(local?'<div class="note">Mode local : les données restent sur cet appareil.</div>':'');
+  h+='</div>'+(local?'<div class="note">Mode local : les données restent sur cet appareil.</div>':'<div class="note"><a href="#" data-act="askcode" style="color:var(--acc)">Changer le code d’accès</a></div>');
   $('#app').innerHTML=h;
   const el=$('#bal'),from=shown,t0=performance.now();shown=bal;
   const step=t=>{const k=Math.min(1,(t-t0)/700),e=1-Math.pow(1-k,3);el.textContent=money(from+(bal-from)*e).replace(/&amp;/g,'&');if(k<1)requestAnimationFrame(step)};requestAnimationFrame(step);
@@ -144,11 +152,13 @@ function formCfg(){
 }
 document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-act]');if(!b){if(e.target.id==='modal')close();return}
-  const a=b.dataset.act,k=b.dataset.k,id=b.dataset.id;
+  const a=b.dataset.act,k=b.dataset.k,id=b.dataset.id;if(b.tagName==='A')e.preventDefault();
   if(a==='in')formIn(b.dataset.h?+b.dataset.h:0);
   else if(a==='out')formOut();
   else if(a==='cfg')formCfg();
   else if(a==='close')close();
+  else if(a==='askcode')askCode();
+  else if(a==='code'){CODE=val('k').trim();try{localStorage.setItem('caisse-code',CODE)}catch(e){}close();pull()}
   else if(a==='tab'){tab=b.dataset.v;render()}
   else if(a==='edit'){const x=(k==='entrees'?ins:outs).find(y=>y.id===id);if(x)k==='entrees'?formIn(0,x):formOut(x)}
   else if(a==='del'){await rm(k,id);close()}
